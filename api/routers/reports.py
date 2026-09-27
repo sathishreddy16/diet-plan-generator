@@ -5,9 +5,8 @@ import logging
 
 from fastapi import APIRouter, Depends, File, HTTPException, UploadFile
 
-from api.dependencies import require_api_key
+from api.dependencies import enforce_request_size, require_api_key
 from schemas.models import ProcessReportResponse, ProcessReportsResponse
-from services.file_service import FileValidationError
 from services.report_service import PipelineError, process_multiple_reports, process_single_report
 
 logger = logging.getLogger(__name__)
@@ -15,7 +14,7 @@ logger = logging.getLogger(__name__)
 router = APIRouter(
     prefix="/api/v1",
     tags=["Reports"],
-    dependencies=[Depends(require_api_key)],
+    dependencies=[Depends(require_api_key), Depends(enforce_request_size)],
 )
 
 

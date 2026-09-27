@@ -1,12 +1,15 @@
 """Diet router — full pipeline + diet plan generation."""
 
 import asyncio
-import json
 import logging
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile
 
-from api.dependencies import require_api_key
+from api.dependencies import (
+    enforce_request_size,
+    parse_dietary_preferences,
+    require_api_key,
+)
 from schemas.models import DietPlanResponse
 from services.diet_service import generate_diet_from_results
 from services.report_service import PipelineError, process_multiple_reports
@@ -16,7 +19,7 @@ logger = logging.getLogger(__name__)
 router = APIRouter(
     prefix="/api/v1",
     tags=["Diet"],
-    dependencies=[Depends(require_api_key)],
+    dependencies=[Depends(require_api_key), Depends(enforce_request_size)],
 )
 
 
@@ -37,12 +40,7 @@ async def generate_diet(
         [f.filename for f in files],
     )
 
-    prefs: dict = {}
-    if dietary_preferences:
-        try:
-            prefs = json.loads(dietary_preferences)
-        except json.JSONDecodeError:
-            raise HTTPException(status_code=400, detail="dietary_preferences must be valid JSON")
+    prefs = parse_dietary_preferences(dietary_preferences)
 
     raw_files: list[tuple[str, bytes]] = []
     for f in files:

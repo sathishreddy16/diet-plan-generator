@@ -1,7 +1,12 @@
 const BASE = '/api/v1'
 
 function getApiKey() {
-  return window.localStorage.getItem('api_key') || import.meta.env.VITE_API_KEY || ''
+  // Runtime in-memory override (non-persistent), useful for secure proxy injection.
+  const runtimeKey = typeof window !== 'undefined' ? window.__API_KEY__ : ''
+  if (typeof runtimeKey === 'string' && runtimeKey.trim()) {
+    return runtimeKey.trim()
+  }
+  return import.meta.env.VITE_API_KEY || ''
 }
 
 function buildHeaders(extra = {}) {

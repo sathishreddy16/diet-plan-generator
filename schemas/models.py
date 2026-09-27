@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 
 
 class HealthCheckResponse(BaseModel):
@@ -19,6 +19,22 @@ class BMIResult(BaseModel):
     height_cm: float | None = None
     weight_kg: float | None = None
     source: str | None = None
+
+
+class DietaryPreferences(BaseModel):
+    """User-provided preference filters for diet generation.
+
+    Unknown fields are ignored to avoid breaking older clients.
+    """
+
+    diet_type: str | None = Field(default=None, max_length=80)
+    meal_frequency: int | None = Field(default=None, ge=1, le=8)
+    cuisine: str | None = Field(default=None, max_length=80)
+    calorie_target: int | None = Field(default=None, ge=800, le=6000)
+    allergies: list[str] = Field(default_factory=list)
+    bmi: dict[str, Any] | None = None
+
+    model_config = ConfigDict(extra="ignore")
 
 
 class ProcessReportResponse(BaseModel):

@@ -1,10 +1,27 @@
 """Centralised configuration loaded from environment variables."""
 
 import os
+import warnings
 from pathlib import Path
+
 from dotenv import load_dotenv
 
 load_dotenv(dotenv_path=Path(__file__).resolve().parent.parent / ".env")
+
+
+def _env_bool(name: str, default: bool) -> bool:
+    raw = os.getenv(name)
+    if raw is None:
+        return default
+    return raw.strip().lower() in {"1", "true", "yes", "on"}
+
+
+def _parse_csv(value: str) -> list[str]:
+    return [item.strip() for item in value.split(",") if item.strip()]
+
+
+APP_ENV: str = os.getenv("APP_ENV", "development").strip().lower()
+IS_PRODUCTION: bool = APP_ENV in {"production", "prod"}
 
 GROQ_API_KEY: str = os.getenv("GROQ_API_KEY", "")
 
@@ -52,6 +69,29 @@ RATE_LIMIT_RETRY_DELAY_SECONDS: float = float(
 MAX_DOCUMENTS_PER_SESSION: int = int(
     os.getenv("MAX_DOCUMENTS_PER_SESSION", "10")
 )
+MAX_REQUEST_SIZE_MB: int = int(
+    os.getenv(
+        "MAX_REQUEST_SIZE_MB",
+        str(MAX_FILE_SIZE_MB * MAX_DOCUMENTS_PER_SESSION + 5),
+    )
+)
+
+_cors_origins_raw = os.getenv("CORS_ORIGINS", "").strip()
+if _cors_origins_raw:
+    CORS_ORIGINS: list[str] = _parse_csv(_cors_origins_raw)
+elif IS_PRODUCTION:
+    CORS_ORIGINS = []
+else:
+    CORS_ORIGINS = ["*"]
+
+CORS_ALLOW_METHODS: list[str] = _parse_csv(
+    os.getenv("CORS_ALLOW_METHODS", "*")
+) or ["*"]
+CORS_ALLOW_HEADERS: list[str] = _parse_csv(
+    os.getenv("CORS_ALLOW_HEADERS", "*")
+) or ["*"]
+
+PRELOAD_INDEX_ON_STARTUP: bool = _env_bool("PRELOAD_INDEX_ON_STARTUP", True)
 
 CONFLICT_THRESHOLD_PERCENT: float = float(
     os.getenv("CONFLICT_THRESHOLD_PERCENT", "0.05")
@@ -86,5 +126,4 @@ CHAT_MAX_CONTEXT_CHUNKS: int = int(
 PUBMED_API_KEY: str = os.getenv("PUBMED_API_KEY", "")
 
 if not GROQ_API_KEY:
-    import warnings
     warnings.warn("GROQ_API_KEY is not set.", stacklevel=2)

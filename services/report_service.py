@@ -6,11 +6,9 @@ files are automatically removed once processing completes.
 """
 
 import asyncio
-import hashlib
 import logging
 import time
 import uuid
-from pathlib import Path
 
 from config.settings import (
     INTER_DOCUMENT_DELAY_SECONDS,
@@ -26,8 +24,6 @@ from modules.health_state_aggregator import aggregate_health_state
 from services import database as db
 from services.file_service import (
     validate_and_hash,
-    save_document_to_session,
-    cleanup_session_files,
     FileValidationError,
 )
 

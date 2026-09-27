@@ -9,7 +9,17 @@ from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
-from config.settings import UPLOAD_DIR, SESSION_TTL_HOURS
+from config.settings import (
+    API_KEY,
+    APP_ENV,
+    CORS_ALLOW_HEADERS,
+    CORS_ALLOW_METHODS,
+    CORS_ORIGINS,
+    IS_PRODUCTION,
+    PRELOAD_INDEX_ON_STARTUP,
+    SESSION_TTL_HOURS,
+    UPLOAD_DIR,
+)
 from api.routers import health, reports, diet, tasks, chat
 from services.database import init_db, cleanup_old_sessions
 
@@ -28,38 +38,53 @@ async def lifespan(app: FastAPI):
 
     init_db()
 
+    if IS_PRODUCTION and not API_KEY:
+        logger.warning(
+            "APP_ENV=%s but API_KEY is empty; protected routes will reject requests.",
+            APP_ENV,
+        )
+
+    if IS_PRODUCTION and not CORS_ORIGINS:
+        logger.warning(
+            "APP_ENV=%s but CORS_ORIGINS is empty; browser clients will be blocked.",
+            APP_ENV,
+        )
+
     # ==================================================================
     # PRE-LOAD EMBEDDING MODEL & INDEX KNOWLEDGE BASE AT STARTUP
     # This eliminates the ~6+ second delay on first request
     # ==================================================================
-    logger.info("Pre-loading embedding model and indexing knowledge base...")
-    
-    try:
-        # 1. Pre-load the embedding model (forces model download/caching)
-        from modules.knowledge_store import _get_embedding_function, _get_client, _get_collection
-        from modules.knowledge_store import COLLECTION_GUIDELINES, index_knowledge_base
-        
-        # Initialize embedding function (loads SentenceTransformer model)
-        ef = _get_embedding_function()
-        logger.info("✓ Embedding model pre-loaded")
-        
-        # 2. Pre-initialize ChromaDB client
-        client = _get_client()
-        logger.info("✓ ChromaDB client initialized")
-        
-        # 3. Pre-index knowledge base if not already indexed
-        collection = _get_collection(COLLECTION_GUIDELINES)
-        if collection.count() == 0:
-            logger.info("Knowledge base not indexed, building now...")
-            indexed = index_knowledge_base(force_rebuild=False)
-            logger.info(f"✓ Knowledge base indexed ({indexed} chunks)")
-        else:
-            logger.info(f"✓ Knowledge base already indexed ({collection.count()} chunks)")
-            
-    except Exception as exc:
-        logger.warning("Startup pre-loading partially failed (non-fatal): %s", exc)
-    
-    logger.info("🚀 Startup optimization complete - ready to serve requests")
+    if PRELOAD_INDEX_ON_STARTUP:
+        logger.info("Pre-loading embedding model and indexing knowledge base...")
+
+        try:
+            # 1. Pre-load the embedding model (forces model download/caching)
+            from modules.knowledge_store import _get_embedding_function, _get_client, _get_collection
+            from modules.knowledge_store import COLLECTION_GUIDELINES, index_knowledge_base
+
+            # Initialize embedding function (loads SentenceTransformer model)
+            _get_embedding_function()
+            logger.info("✓ Embedding model pre-loaded")
+
+            # 2. Pre-initialize ChromaDB client
+            _get_client()
+            logger.info("✓ ChromaDB client initialized")
+
+            # 3. Pre-index knowledge base if not already indexed
+            collection = _get_collection(COLLECTION_GUIDELINES)
+            if collection.count() == 0:
+                logger.info("Knowledge base not indexed, building now...")
+                indexed = index_knowledge_base(force_rebuild=False)
+                logger.info("✓ Knowledge base indexed (%d chunks)", indexed)
+            else:
+                logger.info("✓ Knowledge base already indexed (%d chunks)", collection.count())
+
+        except Exception as exc:
+            logger.warning("Startup pre-loading partially failed (non-fatal): %s", exc)
+    else:
+        logger.info("Startup pre-loading disabled by PRELOAD_INDEX_ON_STARTUP=false")
+
+    logger.info("Startup optimization complete - ready to serve requests")
 
     # Schedule periodic session cleanup
     async def _cleanup_loop():
@@ -94,9 +119,9 @@ app = FastAPI(
 
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],
-    allow_methods=["*"],
-    allow_headers=["*"],
+    allow_origins=CORS_ORIGINS,
+    allow_methods=CORS_ALLOW_METHODS,
+    allow_headers=CORS_ALLOW_HEADERS,
 )
 
 @app.exception_handler(Exception)

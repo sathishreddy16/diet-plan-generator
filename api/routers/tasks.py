@@ -1,14 +1,17 @@
 """Tasks router — background task submission and polling."""
 
 import asyncio
-import json
 import logging
 from datetime import datetime, timezone
 from typing import Any
 
 from fastapi import APIRouter, Body, Depends, File, Form, HTTPException, UploadFile
 
-from api.dependencies import require_api_key
+from api.dependencies import (
+    enforce_request_size,
+    parse_dietary_preferences,
+    require_api_key,
+)
 from schemas.models import TaskSubmittedResponse, TaskStatusResponse
 from services import database as db
 from services.diet_service import generate_diet_from_results
@@ -19,7 +22,7 @@ logger = logging.getLogger(__name__)
 router = APIRouter(
     prefix="/api/v1",
     tags=["Tasks"],
-    dependencies=[Depends(require_api_key)],
+    dependencies=[Depends(require_api_key), Depends(enforce_request_size)],
 )
 
 
@@ -34,7 +37,7 @@ async def submit_process_reports(files: list[UploadFile] = File(...)):
         task_type="process_reports",
         input_data={"filenames": [fn for fn, _ in raw_files]},
     )
-    asyncio.get_event_loop().create_task(_run_process_reports(task_id, raw_files))
+    asyncio.get_running_loop().create_task(_run_process_reports(task_id, raw_files))
     return TaskSubmittedResponse(task_id=task_id)
 
 
@@ -74,12 +77,7 @@ async def submit_generate_diet(
     for f in files:
         raw_files.append((f.filename or "upload", await f.read()))
 
-    prefs: dict = {}
-    if dietary_preferences:
-        try:
-            prefs = json.loads(dietary_preferences)
-        except json.JSONDecodeError:
-            raise HTTPException(status_code=400, detail="dietary_preferences must be valid JSON")
+    prefs = parse_dietary_preferences(dietary_preferences)
 
     task_id = db.create_task(
         task_type="generate_diet",
@@ -88,7 +86,7 @@ async def submit_generate_diet(
             "dietary_preferences": prefs if prefs else None,
         },
     )
-    asyncio.get_event_loop().create_task(_run_diet_task(task_id, raw_files, prefs))
+    asyncio.get_running_loop().create_task(_run_diet_task(task_id, raw_files, prefs))
     return TaskSubmittedResponse(task_id=task_id)
 
 
@@ -159,7 +157,7 @@ async def submit_regenerate_diet(payload: dict[str, Any] = Body(...)):
             "has_preferences": bool(prefs),
         },
     )
-    asyncio.get_event_loop().create_task(_run_regenerate_diet_task(task_id, aggregation_result, prefs))
+    asyncio.get_running_loop().create_task(_run_regenerate_diet_task(task_id, aggregation_result, prefs))
     return TaskSubmittedResponse(task_id=task_id)
 
 
